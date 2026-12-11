@@ -9,10 +9,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   bench:
     name: Benchmark code and generated results
-    runs-on: tenki-standard-medium-4c-8g
+    # Fork PRs run on GitHub-hosted runners so outside contributors don't spend Instabox credits.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'instabox-medium' }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -27,7 +33,9 @@ jobs:
 
   site:
     name: Results site
-    runs-on: tenki-standard-medium-4c-8g
+    # Fork PRs run on GitHub-hosted runners so outside contributors don't spend Instabox credits.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'instabox-medium' }}
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: site
