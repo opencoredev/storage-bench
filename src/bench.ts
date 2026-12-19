@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { Files } from "files-sdk";
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { z } from "zod";
+import { waitForBatch } from "./batch.ts";
 import { isProviderId, loadProviders, type Provider, type ProviderId } from "./providers.ts";
 
 /** Object sizes that stand in for real app payloads. */
@@ -246,34 +247,22 @@ const makeObjects = (count: number) =>
     return { key: nextKey(), body, hash: sha256(body) };
   });
 
-/** Wait for every request before timing ends or cleanup starts, preserving the first error. */
-const waitForBatch = async (requests: readonly Promise<unknown>[]): Promise<void> => {
-  try {
-    await Promise.all(requests);
-  } catch (error) {
-    await Promise.allSettled(requests);
-    throw error;
-  }
-};
-
 /** 16 uploads then 16 downloads of 100 KB in parallel, like a gallery page or a batch import. */
 const concurrentRound = async ({ p, files, round }: { p: Provider; files: Files; round: number }) => {
   const objects = makeObjects(CONCURRENCY);
   const base = { provider: p.id, size: `${CONCURRENCY}x100KB`, round, bytes: CONCURRENCY * CONCURRENT_SIZE };
   try {
     const uploaded = await timed({ ...base, op: "concurrent-upload" }, async () => {
-      await waitForBatch(objects.map(async (o) => files.upload(o.key, o.body, { contentType: "application/octet-stream" })));
+      await waitForBatch(objects, (o) => files.upload(o.key, o.body, { contentType: "application/octet-stream" }));
     });
     if (!uploaded) return;
     await timed({ ...base, op: "concurrent-download" }, async () => {
-      await waitForBatch(
-        objects.map(async (o) => {
-          // Same streaming path as the single-object download.
-          const f = await files.download(o.key, { as: "stream" });
-          const { data } = await drain(f.stream(), performance.now());
-          verify(data, o.hash);
-        }),
-      );
+      await waitForBatch(objects, async (o) => {
+        // Same streaming path as the single-object download.
+        const f = await files.download(o.key, { as: "stream" });
+        const { data } = await drain(f.stream(), performance.now());
+        verify(data, o.hash);
+      });
     });
   } finally {
     await Promise.allSettled(objects.map((o) => files.delete(o.key)));
@@ -285,7 +274,7 @@ const burstRound = async ({ p, files, round }: { p: Provider; files: Files; roun
   const objects = makeObjects(BURST);
   try {
     await timed({ provider: p.id, op: "burst-upload", size: `${BURST}x100KB`, round, bytes: BURST * CONCURRENT_SIZE }, async () => {
-      await waitForBatch(objects.map(async (o) => files.upload(o.key, o.body, { contentType: "application/octet-stream" })));
+      await waitForBatch(objects, (o) => files.upload(o.key, o.body, { contentType: "application/octet-stream" }));
     });
   } finally {
     await Promise.allSettled(objects.map((o) => files.delete(o.key)));

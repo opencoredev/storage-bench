@@ -4,7 +4,7 @@
   "description": "",
   "main": "idle.mjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --experimental-strip-types --test src/*.test.ts",
     "bench": "node --experimental-strip-types src/bench.ts",
     "report": "node --experimental-strip-types src/report.ts",
     "typecheck": "tsc -p .",
